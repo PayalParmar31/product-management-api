@@ -1,0 +1,904 @@
+openapi: 3.1.0
+info:
+  title: Product Management API
+  version: "1.0.0"
+  description: |
+    A RESTful API for managing products with full CRUD operations, advanced filtering,
+    and soft-archive (restore) capabilities. Built with Node.js, Express, and UUID.
+    Features SKU uniqueness enforcement, comprehensive validation, and an in-memory
+    data store with O(1) lookups.
+  contact:
+    name: Product Management API Team
+  license:
+    name: MIT
+    url: https://opensource.org/licenses/MIT
+
+servers:
+  - url: http://localhost:3000
+    description: Development server
+
+tags:
+  - name: Products
+    description: Product management operations
+
+paths:
+  /products:
+    get:
+      tags: [Products]
+      summary: List all products with optional filtering
+      description: |
+        Retrieve a list of all non-archived products. Supports filtering by category,
+        status, price range, stock availability, and full-text search across name, SKU,
+        and description.
+      operationId: getAllProducts
+      parameters:
+        - $ref: '#/components/parameters/CategoryFilter'
+        - $ref: '#/components/parameters/StatusFilter'
+        - $ref: '#/components/parameters/MinPriceFilter'
+        - $ref: '#/components/parameters/MaxPriceFilter'
+        - $ref: '#/components/parameters/InStockFilter'
+        - $ref: '#/components/parameters/SearchFilter'
+      responses:
+        '200':
+          description: Successful response with array of products
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProductsListResponse'
+              examples:
+                empty:
+                  summary: No products
+                  value:
+                    success: true
+                    data: []
+                    error: null
+                withProducts:
+                  summary: Products found
+                  value:
+                    success: true
+                    data:
+                      - id: "550e8400-e29b-41d4-a716-446655440000"
+                        name: "Laptop Pro"
+                        sku: "LAP-PRO-001"
+                        description: "High-performance laptop"
+                        category: "electronics"
+                        price: 1299.99
+                        stock: 10
+                        status: "active"
+                        createdAt: "2024-01-15T10:30:00.000Z"
+                        archivedAt: null
+                    error: null
+        '400':
+          description: Invalid query parameters
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationErrorResponse'
+              example:
+                success: false
+                data: null
+                error:
+                  message: "Validation failed"
+                  code: "VALIDATION_ERROR"
+                  details:
+                    - "category must be one of: electronics, clothing, food, books, other"
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+    post:
+      tags: [Products]
+      summary: Create a new product
+      description: |
+        Creates a new product with validation. SKU must be unique across all products
+        (including soft-archived). All required fields must be provided.
+      operationId: createProduct
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProductInput'
+            examples:
+              minimal:
+                summary: Minimal required fields
+                value:
+                  name: "Basic T-Shirt"
+                  sku: "TSH-BASIC-001"
+                  price: 19.99
+              full:
+                summary: All fields provided
+                value:
+                  name: "Laptop Pro"
+                  sku: "LAP-PRO-001"
+                  description: "High-performance laptop with 32GB RAM"
+                  category: "electronics"
+                  price: 1299.99
+                  stock: 10
+                  status: "active"
+      responses:
+        '201':
+          description: Product created successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProductResponse'
+              example:
+                success: true
+                data:
+                  id: "550e8400-e29b-41d4-a716-446655440000"
+                  name: "Laptop Pro"
+                  sku: "LAP-PRO-001"
+                  description: "High-performance laptop with 32GB RAM"
+                  category: "electronics"
+                  price: 1299.99
+                  stock: 10
+                  status: "active"
+                  createdAt: "2024-01-15T10:30:00.000Z"
+                  archivedAt: null
+                error: null
+        '400':
+          description: Validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationErrorResponse'
+              example:
+                success: false
+                data: null
+                error:
+                  message: "Validation failed"
+                  code: "VALIDATION_ERROR"
+                  details:
+                    - "name is required and must be a non-empty string"
+                    - "sku is required and must be a non-empty string"
+                    - "price must be a positive number"
+        '409':
+          description: SKU already exists
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConflictErrorResponse'
+              example:
+                success: false
+                data: null
+                error:
+                  message: "SKU already exists"
+                  code: "CONFLICT"
+                  details:
+                    - "sku must be unique"
+        '422':
+          description: Unprocessable entity (semantic validation failure)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationErrorResponse'
+              example:
+                success: false
+                data: null
+                error:
+                  message: "Validation failed"
+                  code: "VALIDATION_ERROR"
+                  details:
+                    - "price must have up to 2 decimal places"
+                    - "stock must be a non-negative integer"
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /products/{id}:
+    parameters:
+      - $ref: '#/components/parameters/ProductId'
+    get:
+      tags: [Products]
+      summary: Get a single product by ID
+      description: |
+        Retrieves a product by its UUID. Returns 404 if product is not found or has
+        been soft-archived.
+      operationId: getProductById
+      responses:
+        '200':
+          description: Product found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProductResponse'
+              example:
+                success: true
+                data:
+                  id: "550e8400-e29b-41d4-a716-446655440000"
+                  name: "Laptop Pro"
+                  sku: "LAP-PRO-001"
+                  description: "High-performance laptop"
+                  category: "electronics"
+                  price: 1299.99
+                  stock: 10
+                  status: "active"
+                  createdAt: "2024-01-15T10:30:00.000Z"
+                  archivedAt: null
+                error: null
+        '404':
+          description: Product not found or archived
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotFoundErrorResponse'
+              example:
+                success: false
+                data: null
+                error:
+                  message: "Product not found"
+                  code: "NOT_FOUND"
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+    patch:
+      tags: [Products]
+      summary: Update an existing product
+      description: |
+        Partially updates a product. All fields are optional. SKU must remain unique
+        if changed. Product must not be soft-archived.
+      operationId: updateProduct
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProductPatch'
+            examples:
+              priceUpdate:
+                summary: Update price and stock only
+                value:
+                  price: 1199.99
+                  stock: 15
+              statusUpdate:
+                summary: Update status
+                value:
+                  status: "inactive"
+              fullUpdate:
+                summary: Update multiple fields
+                value:
+                  name: "Laptop Pro Max"
+                  description: "Updated description"
+                  category: "electronics"
+                  price: 1399.99
+                  stock: 5
+                  status: "active"
+      responses:
+        '200':
+          description: Product updated successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProductResponse'
+              example:
+                success: true
+                data:
+                  id: "550e8400-e29b-41d4-a716-446655440000"
+                  name: "Laptop Pro Max"
+                  sku: "LAP-PRO-001"
+                  description: "Updated description"
+                  category: "electronics"
+                  price: 1399.99
+                  stock: 5
+                  status: "active"
+                  createdAt: "2024-01-15T10:30:00.000Z"
+                  archivedAt: null
+                error: null
+        '400':
+          description: Validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationErrorResponse'
+              example:
+                success: false
+                data: null
+                error:
+                  message: "Validation failed"
+                  code: "VALIDATION_ERROR"
+                  details:
+                    - "name must be a non-empty string"
+                    - "price must be a positive number"
+        '404':
+          description: Product not found or archived
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotFoundErrorResponse'
+              example:
+                success: false
+                data: null
+                error:
+                  message: "Product not found"
+                  code: "NOT_FOUND"
+        '409':
+          description: SKU conflict (new SKU already exists)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConflictErrorResponse'
+              example:
+                success: false
+                data: null
+                error:
+                  message: "SKU already exists"
+                  code: "CONFLICT"
+                  details:
+                    - "sku must be unique"
+        '422':
+          description: Unprocessable entity (semantic validation failure)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationErrorResponse'
+              example:
+                success: false
+                data: null
+                error:
+                  message: "Validation failed"
+                  code: "VALIDATION_ERROR"
+                  details:
+                    - "price must have up to 2 decimal places"
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+    delete:
+      tags: [Products]
+      summary: Soft-archive a product
+      description: |
+        Marks a product as archived by setting the archivedAt timestamp.
+        Archived products are excluded from list and detail queries.
+        SKU remains reserved to prevent reuse.
+      operationId: deleteProduct
+      responses:
+        '200':
+          description: Product archived successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeleteSuccessResponse'
+              example:
+                success: true
+                data:
+                  message: "Product deleted successfully"
+                error: null
+        '404':
+          description: Product not found or already archived
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotFoundErrorResponse'
+              example:
+                success: false
+                data: null
+                error:
+                  message: "Product not found"
+                  code: "NOT_FOUND"
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /products/{id}/restore:
+    parameters:
+      - $ref: '#/components/parameters/ProductId'
+    delete:
+      tags: [Products]
+      summary: Restore a soft-archived product
+      description: |
+        Restores a previously archived product by clearing the archivedAt timestamp.
+        Returns the restored product. Returns 404 if product not found or not archived.
+      operationId: restoreProduct
+      responses:
+        '200':
+          description: Product restored successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProductResponse'
+              example:
+                success: true
+                data:
+                  id: "550e8400-e29b-41d4-a716-446655440000"
+                  name: "Laptop Pro"
+                  sku: "LAP-PRO-001"
+                  description: "High-performance laptop"
+                  category: "electronics"
+                  price: 1299.99
+                  stock: 10
+                  status: "active"
+                  createdAt: "2024-01-15T10:30:00.000Z"
+                  archivedAt: null
+                error: null
+        '404':
+          description: Product not found or not archived
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotFoundErrorResponse'
+              example:
+                success: false
+                data: null
+                error:
+                  message: "Product not found"
+                  code: "NOT_FOUND"
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+components:
+  parameters:
+    ProductId:
+      name: id
+      in: path
+      description: Product UUID (version 4)
+      required: true
+      schema:
+        type: string
+        format: uuid
+        pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
+      example: "550e8400-e29b-41d4-a716-446655440000"
+
+    CategoryFilter:
+      name: category
+      in: query
+      description: Filter by product category
+      required: false
+      schema:
+        type: string
+        enum: [electronics, clothing, food, books, other]
+      example: "electronics"
+
+    StatusFilter:
+      name: status
+      in: query
+      description: Filter by product status
+      required: false
+      schema:
+        type: string
+        enum: [active, inactive, discontinued]
+      example: "active"
+
+    MinPriceFilter:
+      name: minPrice
+      in: query
+      description: Minimum price filter (inclusive)
+      required: false
+      schema:
+        type: number
+        format: double
+        minimum: 0
+      example: 100
+
+    MaxPriceFilter:
+      name: maxPrice
+      in: query
+      description: Maximum price filter (inclusive)
+      required: false
+      schema:
+        type: number
+        format: double
+        minimum: 0
+      example: 500
+
+    InStockFilter:
+      name: inStock
+      in: query
+      description: Filter by stock availability (query parameter accepts string "true" or "false"; true = stock > 0, false = stock = 0)
+      required: false
+      schema:
+        type: string
+        enum: ['true', 'false']
+      example: "true"
+
+    SearchFilter:
+      name: search
+      in: query
+      description: Case-insensitive search across name, SKU, and description
+      required: false
+      schema:
+        type: string
+      example: "laptop"
+
+  schemas:
+    # ========================================================================
+    # Core Product Schemas
+    # ========================================================================
+
+    Product:
+      type: object
+      description: Full product object including archivedAt timestamp
+      required:
+        - id
+        - name
+        - sku
+        - description
+        - category
+        - price
+        - stock
+        - status
+        - createdAt
+        - archivedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Unique identifier (UUID v4)
+          example: "550e8400-e29b-41d4-a716-446655440000"
+        name:
+          type: string
+          description: Product name (trimmed, 1-255 chars)
+          minLength: 1
+          maxLength: 255
+          example: "Laptop Pro"
+        sku:
+          type: string
+          description: Stock Keeping Unit - must be unique across all products including archived
+          minLength: 1
+          maxLength: 100
+          example: "LAP-PRO-001"
+        description:
+          type: string
+          description: Product description (trimmed, optional)
+          example: "High-performance laptop with 32GB RAM"
+        category:
+          type: string
+          description: Product category
+          enum: [electronics, clothing, food, books, other]
+          default: "other"
+          example: "electronics"
+        price:
+          type: number
+          format: double
+          description: Price in dollars (positive, max 2 decimal places)
+          minimum: 0.01
+          multipleOf: 0.01
+          example: 1299.99
+        stock:
+          type: integer
+          description: Stock quantity (non-negative integer)
+          minimum: 0
+          default: 0
+          example: 10
+        status:
+          type: string
+          description: Product status
+          enum: [active, inactive, discontinued]
+          default: "active"
+          example: "active"
+        createdAt:
+          type: string
+          format: date-time
+          description: Creation timestamp (ISO 8601)
+          example: "2024-01-15T10:30:00.000Z"
+        archivedAt:
+          type: [string, 'null']
+          format: date-time
+          description: Soft-archive timestamp (null = active, set = archived)
+          example: null
+
+    ProductInput:
+      type: object
+      description: Fields accepted when creating a new product (POST /products)
+      required:
+        - name
+        - sku
+        - price
+      properties:
+        name:
+          type: string
+          description: Product name (required, non-empty, trimmed)
+          minLength: 1
+          maxLength: 255
+          example: "Laptop Pro"
+        sku:
+          type: string
+          description: Unique SKU (required, non-empty, trimmed)
+          minLength: 1
+          maxLength: 100
+          example: "LAP-PRO-001"
+        description:
+          type: string
+          description: Optional product description (trimmed)
+          example: "High-performance laptop"
+        category:
+          type: string
+          description: Product category (defaults to 'other')
+          enum: [electronics, clothing, food, books, other]
+          default: "other"
+          example: "electronics"
+        price:
+          type: number
+          format: double
+          description: Price in dollars (required, positive, max 2 decimal places)
+          minimum: 0.01
+          multipleOf: 0.01
+          example: 1299.99
+        stock:
+          type: integer
+          description: Initial stock quantity (defaults to 0)
+          minimum: 0
+          default: 0
+          example: 10
+        status:
+          type: string
+          description: Product status (defaults to 'active')
+          enum: [active, inactive, discontinued]
+          default: "active"
+          example: "active"
+
+    ProductPatch:
+      type: object
+      description: Fields accepted when updating a product (PATCH /products/{id}) - all optional
+      properties:
+        name:
+          type: string
+          description: Product name (non-empty, trimmed)
+          minLength: 1
+          maxLength: 255
+          example: "Laptop Pro Max"
+        sku:
+          type: string
+          description: SKU (must remain unique if changed, non-empty, trimmed)
+          minLength: 1
+          maxLength: 100
+          example: "LAP-PRO-002"
+        description:
+          type: string
+          description: Product description (trimmed)
+          example: "Updated description"
+        category:
+          type: string
+          description: Product category
+          enum: [electronics, clothing, food, books, other]
+          example: "electronics"
+        price:
+          type: number
+          format: double
+          description: Price in dollars (positive, max 2 decimal places)
+          minimum: 0.01
+          multipleOf: 0.01
+          example: 1399.99
+        stock:
+          type: integer
+          description: Stock quantity (non-negative integer)
+          minimum: 0
+          example: 15
+        status:
+          type: string
+          description: Product status
+          enum: [active, inactive, discontinued]
+          example: "inactive"
+
+    # ========================================================================
+    # Response Envelope Schemas
+    # ========================================================================
+
+    ApiEnvelope:
+      type: object
+      description: Standard API response envelope
+      required:
+        - success
+        - data
+        - error
+      properties:
+        success:
+          type: boolean
+          description: Indicates if the request was successful
+        data:
+          description: Response payload (null on error)
+          nullable: true
+        error:
+          description: Error details (null on success)
+          nullable: true
+
+    ProductResponse:
+      allOf:
+        - $ref: '#/components/schemas/ApiEnvelope'
+        - type: object
+          required:
+            - success
+            - data
+            - error
+          properties:
+            success:
+              type: boolean
+              enum: [true]
+            data:
+              $ref: '#/components/schemas/Product'
+            error:
+              type: 'null'
+
+    ProductsListResponse:
+      allOf:
+        - $ref: '#/components/schemas/ApiEnvelope'
+        - type: object
+          required:
+            - success
+            - data
+            - error
+          properties:
+            success:
+              type: boolean
+              enum: [true]
+            data:
+              type: array
+              items:
+                $ref: '#/components/schemas/Product'
+            error:
+              type: 'null'
+
+    DeleteSuccessResponse:
+      allOf:
+        - $ref: '#/components/schemas/ApiEnvelope'
+        - type: object
+          required:
+            - success
+            - data
+            - error
+          properties:
+            success:
+              type: boolean
+              enum: [true]
+            data:
+              type: object
+              required:
+                - message
+              properties:
+                message:
+                  type: string
+                  example: "Product deleted successfully"
+            error:
+              type: 'null'
+
+    # ========================================================================
+    # Error Response Schemas
+    # ========================================================================
+
+    ErrorResponse:
+      allOf:
+        - $ref: '#/components/schemas/ApiEnvelope'
+        - type: object
+          required:
+            - success
+            - data
+            - error
+          properties:
+            success:
+              type: boolean
+              enum: [false]
+            data:
+              type: 'null'
+            error:
+              type: object
+              required:
+                - message
+                - code
+              properties:
+                message:
+                  type: string
+                  description: Human-readable error message
+                code:
+                  type: string
+                  description: Machine-readable error code
+                details:
+                  type: array
+                  items:
+                    type: string
+                  description: Additional error details (validation messages, etc.)
+
+    ValidationErrorResponse:
+      allOf:
+        - $ref: '#/components/schemas/ErrorResponse'
+        - type: object
+          required:
+            - success
+            - data
+            - error
+          properties:
+            success:
+              type: boolean
+              enum: [false]
+            data:
+              type: 'null'
+            error:
+              type: object
+              required:
+                - message
+                - code
+                - details
+              properties:
+                message:
+                  type: string
+                  enum: ["Validation failed"]
+                code:
+                  type: string
+                  enum: ["VALIDATION_ERROR"]
+                details:
+                  type: array
+                  items:
+                    type: string
+                  description: List of validation error messages
+                  minItems: 1
+
+    NotFoundErrorResponse:
+      allOf:
+        - $ref: '#/components/schemas/ErrorResponse'
+        - type: object
+          required:
+            - success
+            - data
+            - error
+          properties:
+            success:
+              type: boolean
+              enum: [false]
+            data:
+              type: 'null'
+            error:
+              type: object
+              required:
+                - message
+                - code
+              properties:
+                message:
+                  type: string
+                  enum: ["Product not found"]
+                code:
+                  type: string
+                  enum: ["NOT_FOUND"]
+
+    ConflictErrorResponse:
+      allOf:
+        - $ref: '#/components/schemas/ErrorResponse'
+        - type: object
+          required:
+            - success
+            - data
+            - error
+          properties:
+            success:
+              type: boolean
+              enum: [false]
+            data:
+              type: 'null'
+            error:
+              type: object
+              required:
+                - message
+                - code
+                - details
+              properties:
+                message:
+                  type: string
+                  enum: ["SKU already exists"]
+                code:
+                  type: string
+                  enum: ["CONFLICT"]
+                details:
+                  type: array
+                  items:
+                    type: string
+                  minItems: 1
+                  example:
+                    - "sku must be unique"
