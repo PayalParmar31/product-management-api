@@ -54,7 +54,7 @@ class ProductStore {
   }
 
   findAll(filters = {}) {
-    let results = Array.from(this.products.values());
+    let results = Array.from(this.products.values()).filter(p => p.archivedAt === null);
 
     if (filters.category) {
       results = results.filter(p => p.category === filters.category);
@@ -67,6 +67,10 @@ class ProductStore {
     }
     if (filters.maxPrice !== undefined) {
       results = results.filter(p => p.price <= filters.maxPrice);
+    }
+    if (filters.inStock !== undefined) {
+      const inStock = filters.inStock === true || filters.inStock === 'true';
+      results = results.filter(p => inStock ? p.stock > 0 : p.stock === 0);
     }
     if (filters.search) {
       const searchLower = filters.search.toLowerCase();
@@ -81,12 +85,20 @@ class ProductStore {
   }
 
   findById(id) {
-    return this.products.get(id) || null;
+    const product = this.products.get(id);
+    if (!product || product.archivedAt !== null) {
+      return null;
+    }
+    return product;
   }
 
   findBySku(sku) {
     const id = this.skuIndex.get(sku);
-    return id ? this.products.get(id) : null;
+    const product = id ? this.products.get(id) : null;
+    if (!product || product.archivedAt !== null) {
+      return null;
+    }
+    return product;
   }
 
   create(data) {
@@ -114,7 +126,8 @@ class ProductStore {
       price: Number(data.price),
       stock: Number(data.stock) || 0,
       status: data.status || 'active',
-      createdAt: new Date()
+      createdAt: new Date(),
+      archivedAt: null
     };
 
     this.products.set(product.id, product);
@@ -125,7 +138,7 @@ class ProductStore {
 
   update(id, patch) {
     const product = this.products.get(id);
-    if (!product) {
+    if (!product || product.archivedAt !== null) {
       return null;
     }
 
@@ -163,12 +176,23 @@ class ProductStore {
 
   delete(id) {
     const product = this.products.get(id);
-    if (!product) {
+    if (!product || product.archivedAt !== null) {
       return false;
     }
 
-    this.skuIndex.delete(product.sku);
-    this.products.delete(id);
+    product.archivedAt = new Date();
+    this.products.set(id, product);
+    return true;
+  }
+
+  restore(id) {
+    const product = this.products.get(id);
+    if (!product || product.archivedAt === null) {
+      return false;
+    }
+
+    product.archivedAt = null;
+    this.products.set(id, product);
     return true;
   }
 }
