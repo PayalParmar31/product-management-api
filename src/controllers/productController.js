@@ -9,6 +9,21 @@ function sendResponse(res, statusCode, success, data = null, error = null) {
   return res.status(statusCode).json(createResponse(success, data, error));
 }
 
+/**
+ * GET /products - Retrieve all products with optional filtering
+ * @param {import("express").Request} req - Express request object
+ * @param {Object} req.query - Query parameters
+ * @param {string} [req.query.category] - Filter by category
+ * @param {string} [req.query.status] - Filter by status
+ * @param {string|number} [req.query.minPrice] - Minimum price (inclusive)
+ * @param {string|number} [req.query.maxPrice] - Maximum price (inclusive)
+ * @param {string|boolean} [req.query.inStock] - Filter by stock availability ('true' or 'false')
+ * @param {string} [req.query.search] - Case-insensitive search across name, SKU, description
+ * @param {import("express").Response} res - Express response object
+ * @param {import("express").NextFunction} next - Express next middleware function
+ * @returns {Promise<void>} Responds with 200 and array of products
+ * @throws {Error} Passed to next() for error handling middleware
+ */
 async function getAllProducts(req, res, next) {
   const filters = {
     category: req.query.category,
@@ -25,6 +40,18 @@ async function getAllProducts(req, res, next) {
   return sendResponse(res, 200, true, products);
 }
 
+/**
+ * GET /products/:id - Retrieve a single product by ID
+ * @param {import("express").Request} req - Express request object
+ * @param {Object} req.params - Route parameters
+ * @param {string} req.params.id - Product UUID
+ * @param {import("express").Response} res - Express response object
+ * @param {import("express").NextFunction} next - Express next middleware function
+ * @returns {Promise<void>} Responds with:
+ *   - 200: Product found (returns product object)
+ *   - 404: Product not found or soft-archived
+ * @throws {Error} Passed to next() for error handling middleware
+ */
 async function getProductById(req, res, next) {
   const { id } = req.params;
   const product = productStore.findById(id);
@@ -36,11 +63,52 @@ async function getProductById(req, res, next) {
   return sendResponse(res, 200, true, product);
 }
 
+/**
+ * POST /products - Create a new product
+ * @param {import("express").Request} req - Express request object
+ * @param {Object} req.body - Product data (validated by model)
+ * @param {string} req.body.name - Product name (required)
+ * @param {string} req.body.sku - Unique SKU (required)
+ * @param {string} [req.body.description] - Optional description
+ * @param {string} [req.body.category='other'] - Product category
+ * @param {number} req.body.price - Price in dollars (required, positive)
+ * @param {number} [req.body.stock=0] - Initial stock quantity
+ * @param {string} [req.body.status='active'] - Product status
+ * @param {import("express").Response} res - Express response object
+ * @param {import("express").NextFunction} next - Express next middleware function
+ * @returns {Promise<void>} Responds with:
+ *   - 201: Product created successfully (returns created product)
+ *   - 400: Validation failed (returns error details)
+ *   - 409: SKU already exists (conflict)
+ * @throws {Error} Passed to next() for error handling middleware
+ */
 async function createProduct(req, res, next) {
   const product = productStore.create(req.body);
   return sendResponse(res, 201, true, product);
 }
 
+/**
+ * PUT /products/:id - Update an existing product
+ * @param {import("express").Request} req - Express request object
+ * @param {Object} req.params - Route parameters
+ * @param {string} req.params.id - Product UUID
+ * @param {Object} req.body - Partial product data to update
+ * @param {string} [req.body.name] - Product name
+ * @param {string} [req.body.sku] - SKU (must remain unique if changed)
+ * @param {string} [req.body.description] - Description
+ * @param {string} [req.body.category] - Category
+ * @param {number} [req.body.price] - Price
+ * @param {number} [req.body.stock] - Stock quantity
+ * @param {string} [req.body.status] - Status
+ * @param {import("express").Response} res - Express response object
+ * @param {import("express").NextFunction} next - Express next middleware function
+ * @returns {Promise<void>} Responds with:
+ *   - 200: Product updated successfully (returns updated product)
+ *   - 400: Validation failed (returns error details)
+ *   - 404: Product not found or soft-archived
+ *   - 409: SKU conflict (new SKU already exists)
+ * @throws {Error} Passed to next() for error handling middleware
+ */
 async function updateProduct(req, res, next) {
   const { id } = req.params;
   const updatedProduct = productStore.update(id, req.body);
@@ -52,6 +120,18 @@ async function updateProduct(req, res, next) {
   return sendResponse(res, 200, true, updatedProduct);
 }
 
+/**
+ * DELETE /products/:id - Soft-archive a product
+ * @param {import("express").Request} req - Express request object
+ * @param {Object} req.params - Route parameters
+ * @param {string} req.params.id - Product UUID
+ * @param {import("express").Response} res - Express response object
+ * @param {import("express").NextFunction} next - Express next middleware function
+ * @returns {Promise<void>} Responds with:
+ *   - 200: Product archived successfully (returns success message)
+ *   - 404: Product not found or already archived
+ * @throws {Error} Passed to next() for error handling middleware
+ */
 async function deleteProduct(req, res, next) {
   const { id } = req.params;
   const deleted = productStore.delete(id);
@@ -63,6 +143,18 @@ async function deleteProduct(req, res, next) {
   return sendResponse(res, 200, true, { message: 'Product deleted successfully' });
 }
 
+/**
+ * POST /products/:id/restore - Restore a soft-archived product
+ * @param {import("express").Request} req - Express request object
+ * @param {Object} req.params - Route parameters
+ * @param {string} req.params.id - Product UUID
+ * @param {import("express").Response} res - Express response object
+ * @param {import("express").NextFunction} next - Express next middleware function
+ * @returns {Promise<void>} Responds with:
+ *   - 200: Product restored successfully (returns restored product)
+ *   - 404: Product not found or not archived
+ * @throws {Error} Passed to next() for error handling middleware
+ */
 async function restoreProduct(req, res, next) {
   const { id } = req.params;
   const restored = productStore.restore(id);
@@ -75,11 +167,40 @@ async function restoreProduct(req, res, next) {
   return sendResponse(res, 200, true, product);
 }
 
+/**
+ * Express handler for GET /products - wrapped with catchAsync for error handling
+ * @type {import("express").RequestHandler}
+ */
 export const getAllProductsHandler = catchAsync(getAllProducts);
+
+/**
+ * Express handler for GET /products/:id - wrapped with catchAsync for error handling
+ * @type {import("express").RequestHandler}
+ */
 export const getProductByIdHandler = catchAsync(getProductById);
+
+/**
+ * Express handler for POST /products - wrapped with catchAsync for error handling
+ * @type {import("express").RequestHandler}
+ */
 export const createProductHandler = catchAsync(createProduct);
+
+/**
+ * Express handler for PUT /products/:id - wrapped with catchAsync for error handling
+ * @type {import("express").RequestHandler}
+ */
 export const updateProductHandler = catchAsync(updateProduct);
+
+/**
+ * Express handler for DELETE /products/:id - wrapped with catchAsync for error handling
+ * @type {import("express").RequestHandler}
+ */
 export const deleteProductHandler = catchAsync(deleteProduct);
+
+/**
+ * Express handler for POST /products/:id/restore - wrapped with catchAsync for error handling
+ * @type {import("express").RequestHandler}
+ */
 export const restoreProductHandler = catchAsync(restoreProduct);
 
 export {
