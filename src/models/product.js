@@ -279,7 +279,8 @@ class ProductStore {
     this.products.set(id, product);
     return true;
   }
-}
+}// End of product model
+
 
 /**
  * Singleton instance of ProductStore for application-wide product management.
