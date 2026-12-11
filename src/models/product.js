@@ -279,7 +279,8 @@ class ProductStore {
     this.products.set(id, product);
     return true;
   }
-}// End of product model
+}
+// End of product model
 
 
 /**

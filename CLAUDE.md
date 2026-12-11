@@ -1,5 +1,5 @@
 # Product Management API — Claude Instructions
-## Project overviewREST API for an internal product catalogue. Built with Express.js, Node.js v20,
+## Project overviewREST API for an internal product catalogue. Built with Express.js, Node.js v24 (LTS "Krypton"),
 and ES Modules (import/export). In-memory storage only — no database.
 ## Build and run commands
 - Install: npm install
