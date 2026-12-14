@@ -1,11 +1,8 @@
 {
   "mcpServers": {
-    "github": {
+    "product-api": {
       "type": "http",
-      "url": "https://api.githubcopilot.com/mcp/",
-      "headers": {
-        "Authorization": "Bearer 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"
-      }
+      "url": "http://localhost:3000/mcp"
     }
   }
 }

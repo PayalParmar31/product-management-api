@@ -1,6 +1,19 @@
 export function errorHandler(err, req, res, next) {
   console.error('Error:', err);
 
+  // Handle conflict errors (e.g., SKU already exists) before generic validation errors
+  if (err.statusCode === 409) {
+    return res.status(409).json({
+      success: false,
+      data: null,
+      error: {
+        message: err.message || 'Conflict',
+        code: 'CONFLICT',
+        details: err.errors
+      }
+    });
+  }
+
   if (err.errors) {
     return res.status(err.statusCode || 400).json({
       success: false,
