@@ -13,6 +13,10 @@ class ProductStore {
     this.products = new Map();
     /** @type {Map<string, string>} SKU to product ID mapping for uniqueness enforcement */
     this.skuIndex = new Map();
+    /** @type {Map<string, Set<string>>} Category to set of product IDs for O(1) category filtering */
+    this.categoryIndex = new Map();
+    /** @type {Map<string, Set<string>>} Status to set of product IDs for O(1) status filtering */
+    this.statusIndex = new Map();
   }
 
   /**
@@ -74,6 +78,7 @@ class ProductStore {
 
   /**
    * Retrieves all non-archived products with optional filtering.
+   * Uses indexed Maps for O(1) category and status lookups.
    * @param {Object} [filters={}] - Filter criteria
    * @param {string} [filters.category] - Filter by category
    * @param {string} [filters.status] - Filter by status
@@ -84,14 +89,37 @@ class ProductStore {
    * @returns {Product[]} Array of matching products (excludes soft-archived)
    */
   findAll(filters = {}) {
-    let results = Array.from(this.products.values()).filter(p => p.archivedAt === null);
+    // Start with candidate product IDs using indexes for category and status
+    let candidateIds;
 
-    if (filters.category) {
-      results = results.filter(p => p.category === filters.category);
+    const hasCategoryFilter = Boolean(filters.category);
+    const hasStatusFilter = Boolean(filters.status);
+
+    if (hasCategoryFilter && hasStatusFilter) {
+      // Intersect category and status indexes
+      const categoryIds = this.categoryIndex.get(filters.category) || new Set();
+      const statusIds = this.statusIndex.get(filters.status) || new Set();
+      candidateIds = new Set([...categoryIds].filter(id => statusIds.has(id)));
+    } else if (hasCategoryFilter) {
+      // Use category index
+      candidateIds = new Set(this.categoryIndex.get(filters.category) || []);
+    } else if (hasStatusFilter) {
+      // Use status index
+      candidateIds = new Set(this.statusIndex.get(filters.status) || []);
+    } else {
+      // No indexable filters - start with all non-archived products
+      candidateIds = new Set(
+        Array.from(this.products.entries())
+          .filter(([, p]) => p.archivedAt === null)
+          .map(([id]) => id)
+      );
     }
-    if (filters.status) {
-      results = results.filter(p => p.status === filters.status);
-    }
+
+    // Convert to product objects and apply remaining filters
+    let results = Array.from(candidateIds)
+      .map(id => this.products.get(id))
+      .filter(p => p !== undefined && p.archivedAt === null);
+
     if (filters.minPrice !== undefined) {
       results = results.filter(p => p.price >= filters.minPrice);
     }
@@ -142,6 +170,64 @@ class ProductStore {
   }
 
   /**
+   * Adds a product ID to the category index.
+   * @private
+   * @param {string} category - Product category
+   * @param {string} productId - Product UUID
+   */
+  _addToCategoryIndex(category, productId) {
+    if (!this.categoryIndex.has(category)) {
+      this.categoryIndex.set(category, new Set());
+    }
+    this.categoryIndex.get(category).add(productId);
+  }
+
+  /**
+   * Removes a product ID from the category index.
+   * @private
+   * @param {string} category - Product category
+   * @param {string} productId - Product UUID
+   */
+  _removeFromCategoryIndex(category, productId) {
+    const ids = this.categoryIndex.get(category);
+    if (ids) {
+      ids.delete(productId);
+      if (ids.size === 0) {
+        this.categoryIndex.delete(category);
+      }
+    }
+  }
+
+  /**
+   * Adds a product ID to the status index.
+   * @private
+   * @param {string} status - Product status
+   * @param {string} productId - Product UUID
+   */
+  _addToStatusIndex(status, productId) {
+    if (!this.statusIndex.has(status)) {
+      this.statusIndex.set(status, new Set());
+    }
+    this.statusIndex.get(status).add(productId);
+  }
+
+  /**
+   * Removes a product ID from the status index.
+   * @private
+   * @param {string} status - Product status
+   * @param {string} productId - Product UUID
+   */
+  _removeFromStatusIndex(status, productId) {
+    const ids = this.statusIndex.get(status);
+    if (ids) {
+      ids.delete(productId);
+      if (ids.size === 0) {
+        this.statusIndex.delete(status);
+      }
+    }
+  }
+
+  /**
    * Creates a new product with validation and SKU uniqueness enforcement.
    * @param {Object} data - Product data
    * @param {string} data.name - Product name (required, non-empty)
@@ -187,6 +273,9 @@ class ProductStore {
 
     this.products.set(product.id, product);
     this.skuIndex.set(product.sku, product.id);
+    // Add to category and status indexes (non-archived products only)
+    this._addToCategoryIndex(product.category, product.id);
+    this._addToStatusIndex(product.status, product.id);
 
     return product;
   }
@@ -232,6 +321,18 @@ class ProductStore {
       this.skuIndex.set(patch.sku, id);
     }
 
+    // Update category index if category changed
+    if (patch.category !== undefined && patch.category !== product.category) {
+      this._removeFromCategoryIndex(product.category, id);
+      this._addToCategoryIndex(patch.category, id);
+    }
+
+    // Update status index if status changed
+    if (patch.status !== undefined && patch.status !== product.status) {
+      this._removeFromStatusIndex(product.status, id);
+      this._addToStatusIndex(patch.status, id);
+    }
+
     const updatedProduct = {
       ...product,
       ...patch,
@@ -258,6 +359,10 @@ class ProductStore {
       return false;
     }
 
+    // Remove from category and status indexes (archived products excluded from findAll)
+    this._removeFromCategoryIndex(product.category, id);
+    this._removeFromStatusIndex(product.status, id);
+
     product.archivedAt = new Date();
     this.products.set(id, product);
     // Note: SKU stays in skuIndex to prevent reuse while archived
@@ -277,6 +382,9 @@ class ProductStore {
 
     product.archivedAt = null;
     this.products.set(id, product);
+    // Add back to category and status indexes
+    this._addToCategoryIndex(product.category, id);
+    this._addToStatusIndex(product.status, id);
     return true;
   }
 }
