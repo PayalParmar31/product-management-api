@@ -233,6 +233,32 @@ async function bulkUpdateStatus(req, res, next) {
  */
 export const bulkUpdateStatusHandler = catchAsync(bulkUpdateStatus);
 
+/**
+ * POST /products/bulk - Create multiple products in a single atomic operation
+ * @param {import("express").Request} req - Express request object
+ * @param {Object} req.body - Request body
+ * @param {Object[]} req.body.products - Array of product data objects
+ * @param {import("express").Response} res - Express response object
+ * @param {import("express").NextFunction} next - Express next middleware function
+ * @returns {Promise<void>} Responds with:
+ *   - 201: Batch created successfully (returns array of created products)
+ *   - 400: Invalid request body (not an array, empty, >100 items)
+ *   - 422: Validation failed (details array with all errors including duplicates within batch)
+ *   - 409: Duplicate SKU already exists in store
+ * @throws {Error} Passed to next() for error handling middleware
+ */
+async function createBulk(req, res, next) {
+  const { products } = req.body;
+  const createdProducts = productStore.createBulk(products);
+  return sendResponse(res, 201, true, createdProducts);
+}
+
+/**
+ * Express handler for POST /products/bulk - wrapped with catchAsync for error handling
+ * @type {import("express").RequestHandler}
+ */
+export const createBulkHandler = catchAsync(createBulk);
+
 export {
   getAllProductsHandler as getAllProducts,
   getProductByIdHandler as getProductById,
@@ -240,5 +266,6 @@ export {
   updateProductHandler as updateProduct,
   deleteProductHandler as deleteProduct,
   restoreProductHandler as restoreProduct,
-  bulkUpdateStatusHandler as bulkUpdateStatus
+  bulkUpdateStatusHandler as bulkUpdateStatus,
+  createBulkHandler as createBulk
 };

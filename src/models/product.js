@@ -426,6 +426,118 @@ class ProductStore {
 
     return { updated, notFound };
   }
+
+  /**
+   * Creates multiple products in a single atomic operation.
+   * Validates all products first; if ANY validation fails, NO products are created.
+   * @param {Object[]} productsArray - Array of product data objects
+   * @param {string} productsArray[].name - Product name (required, non-empty)
+   * @param {string} productsArray[].sku - Unique SKU (required, non-empty)
+   * @param {string} [productsArray[].description=''] - Optional description
+   * @param {string} [productsArray[].category='other'] - Category (defaults to 'other')
+   * @param {number} productsArray[].price - Price in dollars (required, positive, max 2 decimals)
+   * @param {number} [productsArray[].stock=0] - Initial stock (defaults to 0)
+   * @param {string} [productsArray[].status='active'] - Status (defaults to 'active')
+   * @returns {Product[]} Array of created products with generated IDs and timestamps
+   * @throws {Error} ValidationError (statusCode 400) if data fails validation or array is invalid
+   * @throws {Error} ValidationError (statusCode 422) if semantic validation fails (duplicate SKU in batch)
+   * @throws {Error} ConflictError (statusCode 409) if any SKU already exists in store
+   */
+  createBulk(productsArray) {
+    // Validate input is an array
+    if (!Array.isArray(productsArray)) {
+      const error = new Error('Validation failed');
+      error.errors = ['products must be an array'];
+      error.statusCode = 400;
+      throw error;
+    }
+
+    // Validate array length
+    if (productsArray.length === 0) {
+      const error = new Error('Validation failed');
+      error.errors = ['products must be a non-empty array'];
+      error.statusCode = 400;
+      throw error;
+    }
+
+    if (productsArray.length > 100) {
+      const error = new Error('Validation failed');
+      error.errors = ['products array must not exceed 100 items'];
+      error.statusCode = 400;
+      throw error;
+    }
+
+    // Validate each product and collect errors
+    const allErrors = [];
+    const skusInBatch = new Set();
+
+    for (let i = 0; i < productsArray.length; i++) {
+      const product = productsArray[i];
+
+      // Validate individual product
+      const errors = this.validateProduct(product);
+      if (errors.length > 0) {
+        errors.forEach(err => allErrors.push(`products[${i}]: ${err}`));
+      }
+
+      // Check for duplicate SKU within batch
+      const sku = product.sku?.trim();
+      if (sku) {
+        if (skusInBatch.has(sku)) {
+          allErrors.push(`products[${i}]: duplicate SKU within batch`);
+        } else {
+          skusInBatch.add(sku);
+        }
+      }
+    }
+
+    // If any validation errors, reject entire batch
+    if (allErrors.length > 0) {
+      const error = new Error('Validation failed');
+      error.errors = allErrors;
+      // Use 422 for semantic validation failures (duplicates within batch)
+      const hasDuplicateInBatch = allErrors.some(e => e.includes('duplicate SKU within batch'));
+      error.statusCode = hasDuplicateInBatch ? 422 : 400;
+      throw error;
+    }
+
+    // Check SKU uniqueness against store (including archived)
+    for (const product of productsArray) {
+      const sku = product.sku.trim();
+      if (this.skuIndex.has(sku)) {
+        const error = new Error('SKU already exists');
+        error.errors = ['sku must be unique'];
+        error.statusCode = 409;
+        throw error;
+      }
+    }
+
+    // All validations passed - create all products
+    const createdProducts = [];
+    for (const data of productsArray) {
+      const product = {
+        id: uuidv4(),
+        name: data.name.trim(),
+        sku: data.sku.trim(),
+        description: data.description ? data.description.trim() : '',
+        category: data.category || 'other',
+        price: Number(data.price),
+        stock: Number(data.stock) || 0,
+        status: data.status || 'active',
+        createdAt: new Date(),
+        archivedAt: null
+      };
+
+      this.products.set(product.id, product);
+      this.skuIndex.set(product.sku, product.id);
+      this._addToCategoryIndex(product.category, product.id);
+      this._addToStatusIndex(product.status, product.id);
+
+      createdProducts.push(product);
+    }
+
+    return createdProducts;
+  }
 }
 // End of product model
 

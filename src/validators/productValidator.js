@@ -185,3 +185,84 @@ export const validateBulkStatusUpdate = [
 
   handleValidationErrors
 ];
+
+export const validateBulkImport = [
+  body('products')
+    .exists({ checkFalsy: true })
+    .withMessage('products is required and must be a non-empty array')
+    .isArray({ min: 1, max: 100 })
+    .withMessage('products must be a non-empty array with at most 100 items')
+    .custom(value => {
+      if (!Array.isArray(value)) return true;
+
+      const seenSkus = new Set();
+
+      for (let i = 0; i < value.length; i++) {
+        const product = value[i];
+
+        if (!product || typeof product !== 'object') {
+          throw new Error(`products[${i}]: must be an object`);
+        }
+
+        // Validate name
+        if (!product.name || typeof product.name !== 'string' || product.name.trim() === '') {
+          throw new Error(`products[${i}]: name is required and must be a non-empty string`);
+        }
+        if (product.name.length > 255) {
+          throw new Error(`products[${i}]: name must be at most 255 characters`);
+        }
+
+        // Validate sku
+        if (!product.sku || typeof product.sku !== 'string' || product.sku.trim() === '') {
+          throw new Error(`products[${i}]: sku is required and must be a non-empty string`);
+        }
+        if (product.sku.length > 100) {
+          throw new Error(`products[${i}]: sku must be at most 100 characters`);
+        }
+
+        // Check duplicate SKU within batch
+        const sku = product.sku.trim();
+        if (seenSkus.has(sku)) {
+          throw new Error(`products[${i}]: duplicate SKU within batch`);
+        }
+        seenSkus.add(sku);
+
+        // Validate description
+        if (product.description !== undefined && typeof product.description !== 'string') {
+          throw new Error(`products[${i}]: description must be a string`);
+        }
+
+        // Validate category
+        if (product.category !== undefined && !VALID_CATEGORIES.includes(product.category)) {
+          throw new Error(`products[${i}]: category must be one of: ${VALID_CATEGORIES.join(', ')}`);
+        }
+
+        // Validate price
+        if (product.price === undefined) {
+          throw new Error(`products[${i}]: price is required`);
+        }
+        if (typeof product.price !== 'number' || product.price <= 0) {
+          throw new Error(`products[${i}]: price must be a positive number`);
+        }
+        if (!Number.isInteger(product.price * 100)) {
+          throw new Error(`products[${i}]: price must have up to 2 decimal places`);
+        }
+
+        // Validate stock
+        if (product.stock !== undefined) {
+          if (!Number.isInteger(product.stock) || product.stock < 0) {
+            throw new Error(`products[${i}]: stock must be a non-negative integer`);
+          }
+        }
+
+        // Validate status
+        if (product.status !== undefined && !VALID_STATUSES.includes(product.status)) {
+          throw new Error(`products[${i}]: status must be one of: ${VALID_STATUSES.join(', ')}`);
+        }
+      }
+
+      return true;
+    }),
+
+  handleValidationErrors
+];
