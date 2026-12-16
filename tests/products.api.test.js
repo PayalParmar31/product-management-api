@@ -10,6 +10,8 @@ let testProducts = {};
 function resetStore() {
   productStore.products.clear();
   productStore.skuIndex.clear();
+  productStore.categoryIndex.clear();
+  productStore.statusIndex.clear();
 }
 
 function createTestProducts() {
@@ -461,5 +463,100 @@ describe('DELETE /products/:id/restore', () => {
     const res = await request(app).delete(`/products/${testProducts.electronics1.id}/restore`);
     assert.equal(res.status, 404);
     assert.equal(res.body.error.code, 'NOT_FOUND');
+  });
+});
+
+describe('PATCH /products/bulk-status', () => {
+  beforeEach(() => {
+    createTestProducts();
+    app = createApp();
+  });
+
+  it('returns 200 and updates status for multiple products', async () => {
+    const ids = [testProducts.electronics1.id, testProducts.electronics2.id, testProducts.clothing1.id];
+    const res = await request(app)
+      .patch('/products/bulk-status')
+      .send({ ids, status: 'inactive' });
+    assert.equal(res.status, 200);
+    assert.ok(res.body.success);
+    assert.equal(res.body.data.updated.length, 3);
+    assert.equal(res.body.data.notFound.length, 0);
+    assert.ok(res.body.data.updated.every(p => p.status === 'inactive'));
+  });
+
+  it('returns notFound array for unknown or archived ids', async () => {
+    // Archive one product first
+    productStore.delete(testProducts.electronics1.id);
+    // Use a valid v4 UUID that doesn't exist in the store
+    const unknownId = '11111111-1111-4111-8111-111111111111';
+    const ids = [testProducts.electronics1.id, testProducts.clothing1.id, unknownId];
+    const res = await request(app)
+      .patch('/products/bulk-status')
+      .send({ ids, status: 'discontinued' });
+    assert.equal(res.status, 200);
+    assert.ok(res.body.success);
+    assert.equal(res.body.data.updated.length, 1); // only clothing1
+    assert.equal(res.body.data.notFound.length, 2);
+    assert.ok(res.body.data.notFound.includes(testProducts.electronics1.id));
+    assert.ok(res.body.data.notFound.includes(unknownId));
+    assert.equal(res.body.data.updated[0].status, 'discontinued');
+  });
+
+  it('returns 400 when ids is missing', async () => {
+    const res = await request(app)
+      .patch('/products/bulk-status')
+      .send({ status: 'active' });
+    assert.equal(res.status, 400);
+    assert.equal(res.body.error.code, 'VALIDATION_ERROR');
+    assert.ok(res.body.error.details.some(d => d.includes('ids')));
+  });
+
+  it('returns 400 when ids is empty array', async () => {
+    const res = await request(app)
+      .patch('/products/bulk-status')
+      .send({ ids: [], status: 'active' });
+    assert.equal(res.status, 400);
+    assert.equal(res.body.error.code, 'VALIDATION_ERROR');
+    assert.ok(res.body.error.details.some(d => d.includes('ids must be a non-empty array')));
+  });
+
+  it('returns 400 when ids contains invalid UUID', async () => {
+    const res = await request(app)
+      .patch('/products/bulk-status')
+      .send({ ids: ['not-a-uuid'], status: 'active' });
+    assert.equal(res.status, 400);
+    assert.equal(res.body.error.code, 'VALIDATION_ERROR');
+    assert.ok(res.body.error.details.some(d => d.includes('each id must be a valid UUID')));
+  });
+
+  it('returns 400 when status is missing', async () => {
+    const res = await request(app)
+      .patch('/products/bulk-status')
+      .send({ ids: [testProducts.electronics1.id] });
+    assert.equal(res.status, 400);
+    assert.equal(res.body.error.code, 'VALIDATION_ERROR');
+    assert.ok(res.body.error.details.some(d => d.includes('status')));
+  });
+
+  it('returns 400 when status is invalid', async () => {
+    const res = await request(app)
+      .patch('/products/bulk-status')
+      .send({ ids: [testProducts.electronics1.id], status: 'invalid-status' });
+    assert.equal(res.status, 400);
+    assert.equal(res.body.error.code, 'VALIDATION_ERROR');
+    assert.ok(res.body.error.details.some(d => d.includes('status must be one of')));
+  });
+
+  it('updates status index correctly', async () => {
+    const ids = [testProducts.electronics1.id, testProducts.electronics2.id];
+    await request(app)
+      .patch('/products/bulk-status')
+      .send({ ids, status: 'inactive' });
+
+    // Verify they appear in status filter
+    const res = await request(app).get('/products?status=inactive');
+    assert.equal(res.status, 200);
+    assert.equal(res.body.data.length, 2);
+    assert.ok(res.body.data.every(p => p.status === 'inactive'));
   });
 });

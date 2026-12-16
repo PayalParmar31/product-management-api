@@ -158,3 +158,30 @@ export const validateFilters = [
 
   handleValidationErrors
 ];
+
+export const validateBulkStatusUpdate = [
+  body('ids')
+    .exists({ checkFalsy: true })
+    .withMessage('ids is required and must be a non-empty array')
+    .isArray({ min: 1 })
+    .withMessage('ids must be a non-empty array')
+    .custom(value => {
+      if (!Array.isArray(value)) return true;
+      for (const id of value) {
+        const trimmedId = id.trim();
+        const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+        if (!uuidRegex.test(trimmedId)) {
+          throw new Error('each id must be a valid UUID');
+        }
+      }
+      return true;
+    }),
+
+  body('status')
+    .exists({ checkFalsy: true })
+    .withMessage('status is required')
+    .isIn(VALID_STATUSES)
+    .withMessage(`status must be one of: ${VALID_STATUSES.join(', ')}`),
+
+  handleValidationErrors
+];

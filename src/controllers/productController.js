@@ -203,11 +203,42 @@ export const deleteProductHandler = catchAsync(deleteProduct);
  */
 export const restoreProductHandler = catchAsync(restoreProduct);
 
+/**
+ * PATCH /products/bulk-status - Bulk update product statuses
+ * @param {import("express").Request} req - Express request object
+ * @param {Object} req.body - Request body
+ * @param {string[]} req.body.ids - Array of product UUIDs (deduplicated internally)
+ * @param {string} req.body.status - New status (active, inactive, discontinued)
+ * @param {import("express").Response} res - Express response object
+ * @param {import("express").NextFunction} next - Express next middleware function
+ * @returns {Promise<void>} Responds with:
+ *   - 200: Bulk update completed (returns updated products and not-found IDs)
+ *   - 400: Validation failed (invalid UUID, missing/empty ids, invalid status)
+ *   - 500: Internal server error (passed to error handler via catchAsync)
+ * @throws {Error} Passed to next() for error handling middleware
+ */
+async function bulkUpdateStatus(req, res, next) {
+  const { ids, status } = req.body;
+  const result = productStore.bulkUpdateStatus(ids, status);
+
+  return sendResponse(res, 200, true, {
+    updated: result.updated,
+    notFound: result.notFound
+  });
+}
+
+/**
+ * Express handler for PATCH /products/bulk-status - wrapped with catchAsync for error handling
+ * @type {import("express").RequestHandler}
+ */
+export const bulkUpdateStatusHandler = catchAsync(bulkUpdateStatus);
+
 export {
   getAllProductsHandler as getAllProducts,
   getProductByIdHandler as getProductById,
   createProductHandler as createProduct,
   updateProductHandler as updateProduct,
   deleteProductHandler as deleteProduct,
-  restoreProductHandler as restoreProduct
+  restoreProductHandler as restoreProduct,
+  bulkUpdateStatusHandler as bulkUpdateStatus
 };

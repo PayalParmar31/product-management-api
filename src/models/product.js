@@ -387,6 +387,45 @@ class ProductStore {
     this._addToStatusIndex(product.status, id);
     return true;
   }
+
+  /**
+   * Updates the status of multiple products in bulk.
+   * @param {string[]} ids - Array of product UUIDs (deduplicated internally)
+   * @param {string} status - New status (active, inactive, discontinued)
+   * @returns {Object} Result with updated products and any not-found IDs
+   * @returns {Product[]} result.updated - Successfully updated products
+   * @returns {string[]} result.notFound - IDs that were not found or archived
+   * @throws {Error} ValidationError (statusCode 400) if status is invalid
+   */
+  bulkUpdateStatus(ids, status) {
+    // Deduplicate input IDs to avoid processing same product twice
+    const uniqueIds = [...new Set(ids)];
+
+    const updated = [];
+    const notFound = [];
+
+    for (const id of uniqueIds) {
+      const product = this.products.get(id);
+      if (!product || product.archivedAt !== null) {
+        notFound.push(id);
+        continue;
+      }
+
+      // Update status index
+      this._removeFromStatusIndex(product.status, id);
+      this._addToStatusIndex(status, id);
+
+      const updatedProduct = {
+        ...product,
+        status
+      };
+
+      this.products.set(id, updatedProduct);
+      updated.push(updatedProduct);
+    }
+
+    return { updated, notFound };
+  }
 }
 // End of product model
 
