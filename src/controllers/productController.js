@@ -1,3 +1,32 @@
+/**
+ * Product Controller
+ *
+ * Express route handlers for the Product Management API.
+ * Provides CRUD operations, bulk operations, filtering, and soft-archive/restore
+ * functionality for product resources.
+ *
+ * All handlers are wrapped with `catchAsync` to automatically forward errors
+ * to the centralized error handling middleware.
+ *
+ * @module controllers/productController
+ * @requires ../models/product.js - In-memory product store (productStore)
+ * @requires ../middleware/catchAsync.js - Async error wrapper (catchAsync)
+ *
+ * @typedef {import("express").Request} Request
+ * @typedef {import("express").Response} Response
+ * @typedef {import("express").NextFunction} NextFunction
+ * @typedef {import("express").RequestHandler} RequestHandler
+ *
+ * @exports {RequestHandler} getAllProducts - GET /products (with filtering)
+ * @exports {RequestHandler} getProductById - GET /products/:id
+ * @exports {RequestHandler} createProduct - POST /products
+ * @exports {RequestHandler} updateProduct - PATCH /products/:id
+ * @exports {RequestHandler} deleteProduct - DELETE /products/:id (soft-archive)
+ * @exports {RequestHandler} restoreProduct - POST /products/:id/restore
+ * @exports {RequestHandler} bulkUpdateStatus - PATCH /products/bulk-status
+ * @exports {RequestHandler} createBulk - POST /products/bulk (atomic batch)
+ */
+
 import { productStore } from '../models/product.js';
 import { catchAsync } from '../middleware/catchAsync.js';
 
