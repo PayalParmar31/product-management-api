@@ -82,6 +82,11 @@ paths:
                   code: "VALIDATION_ERROR"
                   details:
                     - "category must be one of: electronics, clothing, food, books, other"
+                    - "status must be one of: active, inactive, discontinued"
+                    - "minPrice must be a non-negative number"
+                    - "maxPrice must be a non-negative number"
+                    - "inStock must be \"true\" or \"false\""
+                    - "search must be a string"
         '500':
           description: Internal server error
           content:
@@ -170,21 +175,6 @@ paths:
                   code: "CONFLICT"
                   details:
                     - "sku must be unique"
-        '422':
-          description: Unprocessable entity (semantic validation failure)
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ValidationErrorResponse'
-              example:
-                success: false
-                data: null
-                error:
-                  message: "Validation failed"
-                  code: "VALIDATION_ERROR"
-                  details:
-                    - "price must have up to 2 decimal places"
-                    - "stock must be a non-negative integer"
         '500':
           description: Internal server error
           content:
@@ -259,6 +249,136 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
 
+  /products/bulk:
+    post:
+      tags: [Products]
+      summary: Create multiple products in a single atomic operation
+      description: |
+        Creates multiple products in a single atomic batch operation. All products are
+        validated before creation. If any validation fails, the entire batch is rejected
+        and no products are created. SKU must be unique across all products (including
+        soft-archived). Maximum 100 products per batch.
+      operationId: createBulk
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BulkProductInput'
+            examples:
+              minimal:
+                summary: Minimal required fields
+                value:
+                  products:
+                    - name: "Basic T-Shirt"
+                      sku: "TSH-BASIC-001"
+                      price: 19.99
+                    - name: "Premium T-Shirt"
+                      sku: "TSH-PREM-001"
+                      price: 29.99
+              full:
+                summary: All fields provided
+                value:
+                  products:
+                    - name: "Laptop Pro"
+                      sku: "LAP-PRO-001"
+                      description: "High-performance laptop with 32GB RAM"
+                      category: "electronics"
+                      price: 1299.99
+                      stock: 10
+                      status: "active"
+                    - name: "Wireless Mouse"
+                      sku: "WM-001"
+                      description: "Ergonomic wireless mouse"
+                      category: "electronics"
+                      price: 49.99
+                      stock: 50
+                      status: "active"
+      responses:
+        '201':
+          description: Batch created successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BulkCreateSuccessResponse'
+              example:
+                success: true
+                data:
+                  - id: "550e8400-e29b-41d4-a716-446655440000"
+                    name: "Laptop Pro"
+                    sku: "LAP-PRO-001"
+                    description: "High-performance laptop with 32GB RAM"
+                    category: "electronics"
+                    price: 1299.99
+                    stock: 10
+                    status: "active"
+                    createdAt: "2024-01-15T10:30:00.000Z"
+                    archivedAt: null
+                  - id: "550e8400-e29b-41d4-a716-446655440001"
+                    name: "Wireless Mouse"
+                    sku: "WM-001"
+                    description: "Ergonomic wireless mouse"
+                    category: "electronics"
+                    price: 49.99
+                    stock: 50
+                    status: "active"
+                    createdAt: "2024-01-15T10:30:00.000Z"
+                    archivedAt: null
+                error: null
+        '400':
+          description: Validation failed (invalid request body, empty array, >100 items, missing required fields, invalid types, maxLength exceeded)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationErrorResponse'
+              example:
+                success: false
+                data: null
+                error:
+                  message: "Validation failed"
+                  code: "VALIDATION_ERROR"
+                  details:
+                    - "products must be a non-empty array with at most 100 items"
+                    - "products[0]: name is required and must be a non-empty string"
+                    - "products[0]: sku is required and must be a non-empty string"
+                    - "products[0]: price must be a positive number"
+                    - "products[0]: name must be at most 255 characters"
+                    - "products[0]: sku must be at most 100 characters"
+        '409':
+          description: SKU already exists in store (including soft-archived products)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConflictErrorResponse'
+              example:
+                success: false
+                data: null
+                error:
+                  message: "SKU already exists"
+                  code: "CONFLICT"
+                  details:
+                    - "sku must be unique"
+        '422':
+          description: Unprocessable entity (semantic validation failure - duplicate SKU within batch)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationErrorResponse'
+              example:
+                success: false
+                data: null
+                error:
+                  message: "Validation failed"
+                  code: "VALIDATION_ERROR"
+                  details:
+                    - "products[1]: duplicate SKU within batch"
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
   /products/{id}:
     parameters:
       - $ref: '#/components/parameters/ProductId'
@@ -290,6 +410,20 @@ paths:
                   createdAt: "2024-01-15T10:30:00.000Z"
                   archivedAt: null
                 error: null
+        '400':
+          description: Invalid UUID format
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationErrorResponse'
+              example:
+                success: false
+                data: null
+                error:
+                  message: "Validation failed"
+                  code: "VALIDATION_ERROR"
+                  details:
+                    - "id must be a valid UUID v4"
         '404':
           description: Product not found or archived
           content:
@@ -363,7 +497,7 @@ paths:
                   archivedAt: null
                 error: null
         '400':
-          description: Validation failed
+          description: Validation failed (includes invalid UUID format)
           content:
             application/json:
               schema:
@@ -375,6 +509,7 @@ paths:
                   message: "Validation failed"
                   code: "VALIDATION_ERROR"
                   details:
+                    - "id must be a valid UUID"
                     - "name must be a non-empty string"
                     - "price must be a positive number"
         '404':
@@ -403,20 +538,6 @@ paths:
                   code: "CONFLICT"
                   details:
                     - "sku must be unique"
-        '422':
-          description: Unprocessable entity (semantic validation failure)
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ValidationErrorResponse'
-              example:
-                success: false
-                data: null
-                error:
-                  message: "Validation failed"
-                  code: "VALIDATION_ERROR"
-                  details:
-                    - "price must have up to 2 decimal places"
         '500':
           description: Internal server error
           content:
@@ -444,6 +565,20 @@ paths:
                 data:
                   message: "Product deleted successfully"
                 error: null
+        '400':
+          description: Invalid UUID format
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationErrorResponse'
+              example:
+                success: false
+                data: null
+                error:
+                  message: "Validation failed"
+                  code: "VALIDATION_ERROR"
+                  details:
+                    - "id must be a valid UUID v4"
         '404':
           description: Product not found or already archived
           content:
@@ -494,6 +629,20 @@ paths:
                   createdAt: "2024-01-15T10:30:00.000Z"
                   archivedAt: null
                 error: null
+        '400':
+          description: Invalid UUID format
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationErrorResponse'
+              example:
+                success: false
+                data: null
+                error:
+                  message: "Validation failed"
+                  code: "VALIDATION_ERROR"
+                  details:
+                    - "id must be a valid UUID v4"
         '404':
           description: Product not found or not archived
           content:
@@ -676,13 +825,11 @@ components:
           type: string
           description: Product name (required, non-empty, trimmed)
           minLength: 1
-          maxLength: 255
           example: "Laptop Pro"
         sku:
           type: string
           description: Unique SKU (required, non-empty, trimmed)
           minLength: 1
-          maxLength: 100
           example: "LAP-PRO-001"
         description:
           type: string
@@ -722,13 +869,11 @@ components:
           type: string
           description: Product name (non-empty, trimmed)
           minLength: 1
-          maxLength: 255
           example: "Laptop Pro Max"
         sku:
           type: string
           description: SKU (must remain unique if changed, non-empty, trimmed)
           minLength: 1
-          maxLength: 100
           example: "LAP-PRO-002"
         description:
           type: string
@@ -806,6 +951,39 @@ components:
                   items:
                     type: string
                     format: uuid
+            error:
+              type: 'null'
+
+    BulkProductInput:
+      type: object
+      description: Fields accepted when creating multiple products (POST /products/bulk)
+      required:
+        - products
+      properties:
+        products:
+          type: array
+          description: Array of product data objects (1-100 items)
+          minItems: 1
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/ProductInput'
+
+    BulkCreateSuccessResponse:
+      allOf:
+        - $ref: '#/components/schemas/ApiEnvelope'
+        - type: object
+          required:
+            - success
+            - data
+            - error
+          properties:
+            success:
+              type: boolean
+              enum: [true]
+            data:
+              type: array
+              items:
+                $ref: '#/components/schemas/Product'
             error:
               type: 'null'
 

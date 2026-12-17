@@ -56,8 +56,8 @@ class ProductStore {
     }
 
     if (data.price !== undefined) {
-      if (typeof data.price !== 'number' || data.price <= 0) {
-        errors.push('price must be a positive number');
+      if (typeof data.price !== 'number' || data.price < 0.01) {
+        errors.push('price must be a positive number (minimum 0.01)');
       } else if (!Number.isInteger(data.price * 100)) {
         errors.push('price must have up to 2 decimal places');
       }
@@ -501,24 +501,33 @@ class ProductStore {
       throw error;
     }
 
-    // Check SKU uniqueness against store (including archived)
-    for (const product of productsArray) {
-      const sku = product.sku.trim();
+    // Check SKU uniqueness against store (including archived) AND create products atomically
+    // Single loop: check then immediately insert. On conflict, roll back all products created in this batch.
+    const createdProducts = [];
+    const createdSkus = [];
+
+    for (const data of productsArray) {
+      const sku = data.sku.trim();
+
+      // Check SKU uniqueness against store (including archived)
       if (this.skuIndex.has(sku)) {
+        // Rollback: remove all products created in this batch
+        for (const createdProduct of createdProducts) {
+          this.products.delete(createdProduct.id);
+          this.skuIndex.delete(createdProduct.sku);
+          this._removeFromCategoryIndex(createdProduct.category, createdProduct.id);
+          this._removeFromStatusIndex(createdProduct.status, createdProduct.id);
+        }
         const error = new Error('SKU already exists');
         error.errors = ['sku must be unique'];
         error.statusCode = 409;
         throw error;
       }
-    }
 
-    // All validations passed - create all products
-    const createdProducts = [];
-    for (const data of productsArray) {
       const product = {
         id: uuidv4(),
         name: data.name.trim(),
-        sku: data.sku.trim(),
+        sku: sku,
         description: data.description ? data.description.trim() : '',
         category: data.category || 'other',
         price: Number(data.price),
@@ -534,6 +543,7 @@ class ProductStore {
       this._addToStatusIndex(product.status, product.id);
 
       createdProducts.push(product);
+      createdSkus.push(sku);
     }
 
     return createdProducts;

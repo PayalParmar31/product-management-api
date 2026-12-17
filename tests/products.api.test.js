@@ -173,7 +173,7 @@ describe('GET /products/:id', () => {
   });
 
   it('returns 404 for an unknown id', async () => {
-    const res = await request(app).get('/products/00000000-0000-0000-0000-000000000000');
+    const res = await request(app).get('/products/550e8400-e29b-41d4-a716-446655440000');
     assert.equal(res.status, 404);
     assert.equal(res.body.success, false);
     assert.equal(res.body.error.code, 'NOT_FOUND');
@@ -423,7 +423,7 @@ describe('DELETE /products/:id', () => {
   });
 
   it('returns 404 for unknown id', async () => {
-    const res = await request(app).delete('/products/00000000-0000-0000-0000-000000000000');
+    const res = await request(app).delete('/products/550e8400-e29b-41d4-a716-446655440000');
     assert.equal(res.status, 404);
     assert.equal(res.body.error.code, 'NOT_FOUND');
   });
@@ -454,7 +454,7 @@ describe('DELETE /products/:id/restore', () => {
   });
 
   it('returns 404 for unknown id', async () => {
-    const res = await request(app).delete('/products/00000000-0000-0000-0000-000000000000/restore');
+    const res = await request(app).delete('/products/550e8400-e29b-41d4-a716-446655440000/restore');
     assert.equal(res.status, 404);
     assert.equal(res.body.error.code, 'NOT_FOUND');
   });
@@ -616,7 +616,7 @@ describe('POST /products/bulk', () => {
     assert.ok(res.body.error.details.some(d => d.includes('price must be a positive number')));
   });
 
-  it('returns 400 when duplicate SKU within batch', async () => {
+  it('returns 422 when duplicate SKU within batch', async () => {
     const products = [
       { name: 'Product 1', sku: 'DUPLICATE-001', price: 10 },
       { name: 'Product 2', sku: 'DUPLICATE-001', price: 20 }
@@ -624,7 +624,7 @@ describe('POST /products/bulk', () => {
     const res = await request(app)
       .post('/products/bulk')
       .send({ products });
-    assert.equal(res.status, 400);
+    assert.equal(res.status, 422);
     assert.equal(res.body.success, false);
     assert.equal(res.body.error.code, 'VALIDATION_ERROR');
     assert.ok(res.body.error.details.some(d => d.includes('duplicate SKU within batch')));
@@ -695,6 +695,115 @@ describe('POST /products/bulk', () => {
     assert.equal(res.status, 400);
     assert.equal(res.body.error.code, 'VALIDATION_ERROR');
     assert.ok(res.body.error.details.some(d => d.includes('array')));
+  });
+
+  // Validator branch coverage tests for bulk import
+  it('returns 400 when name exceeds 255 characters', async () => {
+    const res = await request(app)
+      .post('/products/bulk')
+      .send({ products: [{ name: 'a'.repeat(256), sku: 'SKU-001', price: 10 }] });
+    assert.equal(res.status, 400);
+    assert.equal(res.body.error.code, 'VALIDATION_ERROR');
+    assert.ok(res.body.error.details.some(d => d.includes('name must be at most 255')));
+  });
+
+  it('returns 400 when name is not a string', async () => {
+    const res = await request(app)
+      .post('/products/bulk')
+      .send({ products: [{ name: 123, sku: 'SKU-001', price: 10 }] });
+    assert.equal(res.status, 400);
+    assert.equal(res.body.error.code, 'VALIDATION_ERROR');
+    assert.ok(res.body.error.details.some(d => d.includes('name is required')));
+  });
+
+  it('returns 400 when sku exceeds 100 characters', async () => {
+    const res = await request(app)
+      .post('/products/bulk')
+      .send({ products: [{ name: 'Valid', sku: 'S'.repeat(101), price: 10 }] });
+    assert.equal(res.status, 400);
+    assert.equal(res.body.error.code, 'VALIDATION_ERROR');
+    assert.ok(res.body.error.details.some(d => d.includes('sku must be at most 100')));
+  });
+
+  it('returns 400 when sku is not a string', async () => {
+    const res = await request(app)
+      .post('/products/bulk')
+      .send({ products: [{ name: 'Valid', sku: 123, price: 10 }] });
+    assert.equal(res.status, 400);
+    assert.equal(res.body.error.code, 'VALIDATION_ERROR');
+    assert.ok(res.body.error.details.some(d => d.includes('sku is required')));
+  });
+
+  it('returns 400 when description is not a string', async () => {
+    const res = await request(app)
+      .post('/products/bulk')
+      .send({ products: [{ name: 'Valid', sku: 'SKU-001', price: 10, description: 123 }] });
+    assert.equal(res.status, 400);
+    assert.equal(res.body.error.code, 'VALIDATION_ERROR');
+    assert.ok(res.body.error.details.some(d => d.includes('description must be a string')));
+  });
+
+  it('returns 400 when category is invalid enum value', async () => {
+    const res = await request(app)
+      .post('/products/bulk')
+      .send({ products: [{ name: 'Valid', sku: 'SKU-001', price: 10, category: 'invalid' }] });
+    assert.equal(res.status, 400);
+    assert.equal(res.body.error.code, 'VALIDATION_ERROR');
+    assert.ok(res.body.error.details.some(d => d.includes('category must be one of')));
+  });
+
+  it('returns 400 when price is zero', async () => {
+    const res = await request(app)
+      .post('/products/bulk')
+      .send({ products: [{ name: 'Valid', sku: 'SKU-001', price: 0 }] });
+    assert.equal(res.status, 400);
+    assert.equal(res.body.error.code, 'VALIDATION_ERROR');
+    assert.ok(res.body.error.details.some(d => d.includes('price must be a positive number')));
+  });
+
+  it('returns 400 when price is negative', async () => {
+    const res = await request(app)
+      .post('/products/bulk')
+      .send({ products: [{ name: 'Valid', sku: 'SKU-001', price: -5 }] });
+    assert.equal(res.status, 400);
+    assert.equal(res.body.error.code, 'VALIDATION_ERROR');
+    assert.ok(res.body.error.details.some(d => d.includes('price must be a positive number')));
+  });
+
+  it('returns 400 when price has more than 2 decimal places', async () => {
+    const res = await request(app)
+      .post('/products/bulk')
+      .send({ products: [{ name: 'Valid', sku: 'SKU-001', price: 10.123 }] });
+    assert.equal(res.status, 400);
+    assert.equal(res.body.error.code, 'VALIDATION_ERROR');
+    assert.ok(res.body.error.details.some(d => d.includes('price must have up to 2 decimal')));
+  });
+
+  it('returns 400 when stock is not an integer', async () => {
+    const res = await request(app)
+      .post('/products/bulk')
+      .send({ products: [{ name: 'Valid', sku: 'SKU-001', price: 10, stock: 1.5 }] });
+    assert.equal(res.status, 400);
+    assert.equal(res.body.error.code, 'VALIDATION_ERROR');
+    assert.ok(res.body.error.details.some(d => d.includes('stock must be a non-negative integer')));
+  });
+
+  it('returns 400 when stock is negative', async () => {
+    const res = await request(app)
+      .post('/products/bulk')
+      .send({ products: [{ name: 'Valid', sku: 'SKU-001', price: 10, stock: -1 }] });
+    assert.equal(res.status, 400);
+    assert.equal(res.body.error.code, 'VALIDATION_ERROR');
+    assert.ok(res.body.error.details.some(d => d.includes('stock must be a non-negative integer')));
+  });
+
+  it('returns 400 when status is invalid enum value', async () => {
+    const res = await request(app)
+      .post('/products/bulk')
+      .send({ products: [{ name: 'Valid', sku: 'SKU-001', price: 10, status: 'invalid' }] });
+    assert.equal(res.status, 400);
+    assert.equal(res.body.error.code, 'VALIDATION_ERROR');
+    assert.ok(res.body.error.details.some(d => d.includes('status must be one of')));
   });
 
   it('created products appear in GET /products', async () => {

@@ -48,7 +48,7 @@ export const validateCreate = [
   body('price')
     .exists({ checkFalsy: true })
     .withMessage('price is required')
-    .isFloat({ gt: 0 })
+    .isFloat({ min: 0.01 })
     .withMessage('price must be a positive number')
     .custom(value => {
       if (!Number.isInteger(value * 100)) {
@@ -103,7 +103,7 @@ export const validateUpdate = [
 
   body('price')
     .optional()
-    .isFloat({ gt: 0 })
+    .isFloat({ min: 0.01 })
     .withMessage('price must be a positive number')
     .custom(value => {
       if (!Number.isInteger(value * 100)) {
@@ -148,14 +148,23 @@ export const validateFilters = [
 
   query('inStock')
     .optional()
-    .isBoolean()
-    .withMessage('inStock must be a boolean (true/false)'),
+    .isIn(['true', 'false'])
+    .withMessage('inStock must be "true" or "false"'),
 
   query('search')
     .optional()
     .isString()
     .withMessage('search must be a string'),
 
+  handleValidationErrors
+];
+
+const UUID_V4_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+export const validateIdParam = [
+  param('id')
+    .matches(UUID_V4_REGEX)
+    .withMessage('id must be a valid UUID v4'),
   handleValidationErrors
 ];
 
@@ -195,8 +204,6 @@ export const validateBulkImport = [
     .custom(value => {
       if (!Array.isArray(value)) return true;
 
-      const seenSkus = new Set();
-
       for (let i = 0; i < value.length; i++) {
         const product = value[i];
 
@@ -219,13 +226,6 @@ export const validateBulkImport = [
         if (product.sku.length > 100) {
           throw new Error(`products[${i}]: sku must be at most 100 characters`);
         }
-
-        // Check duplicate SKU within batch
-        const sku = product.sku.trim();
-        if (seenSkus.has(sku)) {
-          throw new Error(`products[${i}]: duplicate SKU within batch`);
-        }
-        seenSkus.add(sku);
 
         // Validate description
         if (product.description !== undefined && typeof product.description !== 'string') {
